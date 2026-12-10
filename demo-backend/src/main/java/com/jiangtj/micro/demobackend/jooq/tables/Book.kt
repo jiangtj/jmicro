@@ -118,7 +118,7 @@ open class Book(
     /**
      * Create an aliased <code>book</code> table reference
      */
-    constructor(alias: Name): this(alias, null)
+    constructor(alias: Name): this(alias, BOOK)
 
     /**
      * Create a <code>book</code> table reference

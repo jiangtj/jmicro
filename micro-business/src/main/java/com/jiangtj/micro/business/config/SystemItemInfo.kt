@@ -17,6 +17,27 @@ data class SystemItemInfo(
     var group: SystemGroup = SystemGroup("default"),
     var type: String = SystemItemType.TEXT.name,
     var provider: List<Pair<String, String>> = listOf(),
+
+    /**
+     * 选项框的数据来源，取值见 [SystemItemOptionsSource]：
+     *
+     * - `LOCAL`（默认）：使用 [provider] 中的静态选项
+     * - `SERVER`：选项由服务端动态提供，前端在打开编辑器时按需加载
+     */
+    var providerSource: String = SystemItemOptionsSource.LOCAL.name,
+
+    /**
+     * 服务端选项提供者标识，对应 [SystemItemOptionsProvider.name]；
+     * 为空时使用配置项自身的 [key] 作为标识。
+     */
+    var providerKey: String? = null,
+
+    /**
+     * 服务端获取选项的地址，支持相对路径，供前端直接请求；
+     * 为空时使用配置管理接口的默认端点（`GET /system/configs/{key}/options`）。
+     */
+    var providerUrl: String? = null,
+
     var order: Int = 999,
 
     /**

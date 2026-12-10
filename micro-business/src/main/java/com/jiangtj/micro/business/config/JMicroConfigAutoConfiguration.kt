@@ -21,10 +21,17 @@ class JMicroConfigAutoConfiguration {
     @Bean
     fun jmicroConfigService(
         loaders: List<JMicroConfigLoader>,
+        optionsProviders: List<SystemItemOptionsProvider>,
         applicationEventPublisher: ApplicationEventPublisher,
         jmicroConfigProperties: JMicroConfigProperties,
         jmicroConfigSaver: JMicroConfigSaver,
     ): JMicroConfigService {
-        return JMicroConfigService(loaders, applicationEventPublisher, jmicroConfigProperties, jmicroConfigSaver)
+        return JMicroConfigService(
+            loaders,
+            applicationEventPublisher,
+            jmicroConfigProperties,
+            jmicroConfigSaver,
+            optionsProviders,
+        )
     }
 }

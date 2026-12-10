@@ -97,7 +97,7 @@ open class SysRole(
     /**
      * Create an aliased <code>sys_role</code> table reference
      */
-    constructor(alias: Name): this(alias, null)
+    constructor(alias: Name): this(alias, SYS_ROLE)
 
     /**
      * Create a <code>sys_role</code> table reference

@@ -4,13 +4,15 @@ import com.jiangtj.micro.business.config.PUBLIC_TAG
 import com.jiangtj.micro.business.config.JMicroConfigLoader
 import com.jiangtj.micro.business.config.SystemGroup
 import com.jiangtj.micro.business.config.SystemItemInfo
+import com.jiangtj.micro.business.config.SystemItemOptionsSource
 import com.jiangtj.micro.business.config.SystemItemType
 import com.jiangtj.micro.common.JsonUtils
 import org.springframework.stereotype.Component
 import java.util.function.Function
 
 /**
- * 演示用系统配置项，覆盖 TEXT / TEXTAREA / SWITCH / JSON 四种前端表单类型。
+ * 演示用系统配置项，覆盖 TEXT / TEXTAREA / SWITCH / SELECT / JSON 五种前端表单类型，
+ * 其中 `demo.site.default-role` 的选项由服务端动态提供（见 [DemoRoleOptionsProvider]）。
  *
  * 这里的 [SystemItemInfo.value] 是默认值，运行期通过接口修改后的值持久化在 `sys_config` 表。
  */
@@ -57,6 +59,17 @@ class DemoConfigLoader : JMicroConfigLoader {
             },
         ),
         SystemItemInfo(
+            key = "demo.site.default-role",
+            name = "默认角色",
+            description = "新用户默认分配的角色，选项由服务端从 sys_role 表加载",
+            value = "reader",
+            group = demoSiteGroup,
+            type = SystemItemType.SELECT.name,
+            providerSource = SystemItemOptionsSource.SERVER.name,
+            providerKey = DemoRoleOptionsProvider.NAME,
+            order = 3,
+        ),
+        SystemItemInfo(
             key = "demo.site.social-links",
             name = "社交链接",
             description = "JSON 对象，key 为平台名称，value 为链接地址",
@@ -65,7 +78,7 @@ class DemoConfigLoader : JMicroConfigLoader {
             type = SystemItemType.JSON.name,
             jsonType = socialLinksType,
             tag = listOf(PUBLIC_TAG),
-            order = 3,
+            order = 4,
         ),
     )
 

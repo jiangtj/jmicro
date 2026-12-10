@@ -3,6 +3,7 @@ package com.jiangtj.micro.demobackend.config
 import com.jiangtj.micro.business.config.JMicroConfigService
 import com.jiangtj.micro.business.config.MicroConfigException
 import com.jiangtj.micro.business.config.PUBLIC_TAG
+import com.jiangtj.micro.business.config.SystemItemOptionsSource
 import com.jiangtj.micro.demobackend.jooq.tables.daos.SysConfigDao
 import com.jiangtj.micro.test.JMicroTest
 import com.jiangtj.micro.test.WithMockUser
@@ -102,5 +103,16 @@ class JMicroConfigServiceTest {
     fun `json config is readable as map`() {
         val links = configService.getMap("demo.site.social-links", String::class.java)
         assertThat(links).containsEntry("github", "https://github.com/jiangtj/jmicro")
+    }
+
+    @Test
+    fun `server options are resolved from registered provider`() {
+        val item = configService.getAllConfig().first { it.key == "demo.site.default-role" }
+        assertThat(item.providerSource).isEqualTo(SystemItemOptionsSource.SERVER.name)
+        assertThat(item.providerKey).isEqualTo("demo.roles")
+        assertThat(item.provider).isEmpty()
+
+        assertThat(configService.getOptions("demo.site.default-role"))
+            .containsExactly("admin" to "管理员", "reader" to "读者")
     }
 }

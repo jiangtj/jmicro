@@ -101,7 +101,7 @@ open class SysConfig(
     /**
      * Create an aliased <code>sys_config</code> table reference
      */
-    constructor(alias: Name): this(alias, null)
+    constructor(alias: Name): this(alias, SYS_CONFIG)
 
     /**
      * Create a <code>sys_config</code> table reference

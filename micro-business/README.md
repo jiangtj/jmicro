@@ -119,9 +119,33 @@ class MyConfigLoader : JMicroConfigLoader {
 - `getAllConfig()` 会通过 `JsonSchemaGenerator` 为 `jsonType` 生成 `schema`（`Map` 生成 `additionalProperties`、集合生成 `items`），前端可据此渲染表单或 key-value/数组编辑器。
 - `secretPaths` 非空时按路径把值替换为 `******`（此时不再整体脱敏）；写入时值为 `******` 的字段会用旧值回填，避免把掩码写进持久化存储。
 
+#### 选项框与动态选项
+
+`SystemItemType.SELECT` / `MULTI_SELECT` 的候选项默认由 `SystemItemInfo.provider`（`List<Pair<值, 显示文本>>`）静态声明，即 `providerSource=LOCAL`。当候选项来自数据库或其它服务、启动时无法确定时，把 `providerSource` 设为 `SERVER`，由服务端按需生成：
+
+```kotlin
+SystemItemInfo(
+    key = "my.site.default-role",
+    name = "默认角色",
+    type = SystemItemType.SELECT.name,
+    value = "reader",
+    // 标识该配置项的选项从服务端获取
+    providerSource = SystemItemOptionsSource.SERVER.name,
+    // 选项提供者标识，为空时使用配置项自身的 key
+    providerKey = "my.roles",
+    // 可选：指定前端获取选项的地址，为空时使用配置管理接口的默认端点
+    // providerUrl = "/system/configs/my.site.default-role/options",
+)
+```
+
+- 选项生成：实现 `SystemItemOptionsProvider`（`name` + `options()`）并注册为 Bean，或用 `optionsProvider("my.roles") { listOf("admin" to "管理员") }` 快速声明；`JMicroConfigService.getOptions(key)` 返回候选项，提供者未注册时抛 `MicroConfigException`。
+- 前端加载：`providerSource=SERVER` 的配置项在**打开编辑器时**再请求候选项（`LOCAL` 直接使用 `provider`，无需请求）。接口由使用方提供，demo 中为 `GET /system/configs/{key}/options`（见 `JMicroConfigController`）；`providerUrl` 可指向其它地址，为空时前端使用该默认端点。
+- 返回结构与 `provider` 一致（`{first, second}`），前端可复用同一套渲染逻辑。
+
 #### 扩展指南
 
 - 实现 `JMicroConfigLoader` 并注册为 Bean，可在启动时贡献一组默认配置项（含名称、分组、类型、表单渲染信息等）。
+- 实现 `SystemItemOptionsProvider` 并注册为 Bean，可为 `providerSource=SERVER` 的配置项动态提供候选项。
 - 实现 `JMicroConfigSaver` 并注册为 Bean（覆盖默认的内存实现），可将覆盖值持久化到数据库、配置中心等。
 - 监听 `JMicroConfigUpdateEvent` / `JMicroConfigRefreshEvent` 可感知配置变化并做相应处理。
 

@@ -97,7 +97,7 @@ open class SysPermission(
     /**
      * Create an aliased <code>sys_permission</code> table reference
      */
-    constructor(alias: Name): this(alias, null)
+    constructor(alias: Name): this(alias, SYS_PERMISSION)
 
     /**
      * Create a <code>sys_permission</code> table reference

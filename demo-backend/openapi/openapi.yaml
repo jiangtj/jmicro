@@ -1441,6 +1441,62 @@ paths:
                 detail: "Don't have role<admin>."
                 instance: /system/configs/demo.site.name/properties
 
+  /system/configs/{key}/options:
+    parameters:
+      - name: key
+        in: path
+        required: true
+        description: 配置项 key（比较时会 trim）
+        schema:
+          type: string
+        example: demo.site.default-role
+    get:
+      tags:
+        - JMicroConfig
+      summary: 查询配置项选项框内容
+      description: |
+        仅 `admin` 角色可访问。前端在打开编辑器时按需调用。
+
+        - `providerSource=SERVER`：选项由服务端动态生成（`SystemItemOptionsProvider`，
+          如从数据库读取），每次请求都返回最新数据
+        - `providerSource=LOCAL`：直接返回静态的 `provider`
+
+        返回元素为 `{first, second}`（`first` 为值、`second` 为显示文本），与
+        `SystemItemInfo.provider` 结构一致。配置项声明了 `providerUrl` 时前端可改用该地址。
+      operationId: getJMicroConfigOptions
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 选项列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ProviderEntry'
+              example:
+                - first: admin
+                  second: 管理员
+                - first: reader
+                  second: 读者
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: 缺少 admin 角色
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              example:
+                type: 'about:blank'
+                title: No Role
+                status: 403
+                detail: "Don't have role<admin>."
+                instance: /system/configs/demo.site.default-role/options
+        '404':
+          $ref: '#/components/responses/ConfigNotFound'
+
 components:
   securitySchemes:
     bearerAuth:
@@ -2184,6 +2240,7 @@ components:
         - group
         - type
         - provider
+        - providerSource
         - order
         - isModified
         - tag
@@ -2223,9 +2280,25 @@ components:
           $ref: '#/components/schemas/SystemItemType'
         provider:
           type: array
-          description: 可选值列表，元素为 Kotlin `Pair<String, String>` 序列化后的 `{first, second}` 对象
+          description: 静态可选值列表，元素为 Kotlin `Pair<String, String>` 序列化后的 `{first, second}` 对象
           items:
             $ref: '#/components/schemas/ProviderEntry'
+        providerSource:
+          $ref: '#/components/schemas/SystemItemOptionsSource'
+        providerKey:
+          type: string
+          nullable: true
+          description: |
+            服务端选项提供者标识（`SystemItemOptionsProvider.name`），仅 `providerSource=SERVER`
+            时有效；为空时使用配置项自身的 key
+          example: demo.roles
+        providerUrl:
+          type: string
+          nullable: true
+          description: |
+            服务端获取选项的地址，支持相对路径，前端可直接请求；为空时使用默认端点
+            `GET /system/configs/{key}/options`
+          example: /system/configs/demo.site.default-role/options
         order:
           type: integer
           format: int32
@@ -2283,6 +2356,15 @@ components:
         - SELECT
         - MULTI_SELECT
         - JSON
+
+    SystemItemOptionsSource:
+      type: string
+      description: |
+        选项框数据来源：`LOCAL` 使用 `provider` 静态列表；`SERVER` 由服务端动态提供，
+        前端在打开编辑器时按需加载（见 `GET /system/configs/{key}/options`）
+      enum:
+        - LOCAL
+        - SERVER
 
     ProviderEntry:
       type: object

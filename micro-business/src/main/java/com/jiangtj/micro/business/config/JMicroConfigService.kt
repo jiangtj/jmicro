@@ -23,9 +23,16 @@ class JMicroConfigService(
     private val applicationEventPublisher: ApplicationEventPublisher,
     private val jmicroConfigProperties: JMicroConfigProperties,
     private val jmicroConfigSaver: JMicroConfigSaver,
+    optionsProviders: List<SystemItemOptionsProvider> = emptyList(),
 ) {
 
     private val defaultConfig = mutableMapOf<String, SystemItemInfo>()
+
+    /**
+     * 服务端选项提供者索引，key 为 [SystemItemOptionsProvider.name] 的归一化结果
+     */
+    private val optionsProviders: Map<String, SystemItemOptionsProvider> =
+        optionsProviders.associateBy { it.name.normalizeOptionsProviderName() }
 
     val cache: Cache<String, String> = Caffeine.newBuilder().build()
 
@@ -285,6 +292,40 @@ class JMicroConfigService(
             .map { SystemItem(it.key, it.name, it.value) }
     }
 
+    // ---- 选项框 ----
+
+    /**
+     * 获取配置项的候选值（选项框内容）
+     *
+     * - `LOCAL` 来源直接返回 [SystemItemInfo.provider]
+     * - `SERVER` 来源由 [SystemItemOptionsProvider] 动态生成，前端应在打开编辑器时调用
+     *
+     * 配置项不存在或提供者未注册时抛出 [MicroConfigException]。
+     */
+    fun getOptions(key: String): List<Pair<String, String>> {
+        val item = defaultConfig[key.trimKey()] ?: throw MicroConfigException("配置项不存在")
+        return getOptions(item)
+    }
+
+    /**
+     * 获取配置项的候选值（选项框内容），[item] 通常来自 [getAllConfig]
+     */
+    fun getOptions(item: SystemItemInfo): List<Pair<String, String>> {
+        if (item.providerSource.trim().uppercase() != SystemItemOptionsSource.SERVER.name) {
+            return item.provider
+        }
+        val providerName = item.providerKey?.trim()?.ifEmpty { null } ?: item.key
+        val provider = optionsProviders[providerName.normalizeOptionsProviderName()]
+            ?: throw MicroConfigException("配置项选项提供者不存在: $providerName")
+        return try {
+            provider.options()
+        } catch (e: MicroConfigException) {
+            throw e
+        } catch (e: Exception) {
+            throw MicroConfigException("配置项选项获取失败: ${e.message}")
+        }
+    }
+
     // ---- 内部实现 ----
 
     private fun requireJsonItem(key: String): SystemItemInfo {
@@ -377,6 +418,11 @@ class JMicroConfigService(
         null, is String, is Number, is Boolean -> value
         else -> JsonUtils.jsonMapper.convertValue(value, Any::class.java)
     }
+
+    /**
+     * 选项提供者标识的归一化：忽略大小写与首尾空白
+     */
+    private fun String.normalizeOptionsProviderName(): String = trim().lowercase()
 
     private fun getAtPath(root: Any?, segments: List<String>): Any? {
         var current = root

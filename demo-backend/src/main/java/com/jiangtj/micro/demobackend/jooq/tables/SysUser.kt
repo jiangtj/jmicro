@@ -114,7 +114,7 @@ open class SysUser(
     /**
      * Create an aliased <code>sys_user</code> table reference
      */
-    constructor(alias: Name): this(alias, null)
+    constructor(alias: Name): this(alias, SYS_USER)
 
     /**
      * Create a <code>sys_user</code> table reference

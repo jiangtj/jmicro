@@ -54,6 +54,20 @@ class JMicroConfigServiceTest {
         )
     }
 
+    private fun buildService(
+        providers: List<SystemItemOptionsProvider>,
+        vararg items: SystemItemInfo,
+    ): JMicroConfigService {
+        whenever(loader.load()).thenReturn(items.toList())
+        return JMicroConfigService(
+            listOf(loader),
+            publisher,
+            properties,
+            saver,
+            providers,
+        )
+    }
+
     enum class FakeKey { Theme }
 
     // ---- 初始化与 trimKey 归一化 ----
@@ -398,5 +412,98 @@ class JMicroConfigServiceTest {
         whenever(saver.findAll()).thenReturn(emptyList())
 
         assertTrue(service.getConfigByTag("none").isEmpty())
+    }
+
+    // ---- getOptions ----
+
+    @Test
+    fun `getOptions returns static provider for local source`() {
+        val staticOptions = listOf("light" to "浅色", "dark" to "深色")
+        val item = defaultItem(key = "theme").copy(
+            type = SystemItemType.SELECT.name,
+            provider = staticOptions,
+        )
+        service = buildService(item)
+
+        assertEquals(staticOptions, service.getOptions("theme"))
+    }
+
+    @Test
+    fun `getOptions resolves provider by providerKey`() {
+        val item = defaultItem(key = "role").copy(
+            type = SystemItemType.SELECT.name,
+            providerSource = SystemItemOptionsSource.SERVER.name,
+            providerKey = "demo.roles",
+        )
+        val provider = optionsProvider("demo.roles") { listOf("admin" to "管理员") }
+        service = buildService(listOf(provider), item)
+
+        assertEquals(listOf("admin" to "管理员"), service.getOptions("role"))
+    }
+
+    @Test
+    fun `getOptions falls back to item key as provider name`() {
+        val item = defaultItem(key = "demo.theme").copy(
+            type = SystemItemType.SELECT.name,
+            providerSource = SystemItemOptionsSource.SERVER.name,
+        )
+        val provider = optionsProvider("demo.theme") { listOf("a" to "A") }
+        service = buildService(listOf(provider), item)
+
+        assertEquals(listOf("a" to "A"), service.getOptions(item))
+    }
+
+    @Test
+    fun `getOptions matches provider name ignoring case and blanks`() {
+        val item = defaultItem(key = "role").copy(
+            type = SystemItemType.SELECT.name,
+            providerSource = SystemItemOptionsSource.SERVER.name,
+            providerKey = "  Demo.Roles  ",
+        )
+        val provider = optionsProvider("demo.roles") { listOf("a" to "A") }
+        service = buildService(listOf(provider), item)
+
+        assertEquals(listOf("a" to "A"), service.getOptions("role"))
+    }
+
+    @Test
+    fun `getOptions throws when provider is missing`() {
+        val item = defaultItem(key = "role").copy(
+            type = SystemItemType.SELECT.name,
+            providerSource = SystemItemOptionsSource.SERVER.name,
+            providerKey = "not.exists",
+        )
+        service = buildService(item)
+
+        val ex = assertThrows(MicroConfigException::class.java) {
+            service.getOptions("role")
+        }
+        assertTrue(ex.message!!.contains("配置项选项提供者不存在"))
+    }
+
+    @Test
+    fun `getOptions throws when key is missing`() {
+        service = buildService()
+
+        val ex = assertThrows(MicroConfigException::class.java) {
+            service.getOptions("missing")
+        }
+        assertTrue(ex.message!!.contains("配置项不存在"))
+    }
+
+    @Test
+    fun `getOptions wraps provider failure`() {
+        val item = defaultItem(key = "role").copy(
+            type = SystemItemType.SELECT.name,
+            providerSource = SystemItemOptionsSource.SERVER.name,
+            providerKey = "broken",
+        )
+        val provider = optionsProvider("broken") { throw IllegalStateException("db down") }
+        service = buildService(listOf(provider), item)
+
+        val ex = assertThrows(MicroConfigException::class.java) {
+            service.getOptions("role")
+        }
+        assertTrue(ex.message!!.contains("配置项选项获取失败"))
     }
 }

@@ -22,6 +22,7 @@ import org.springframework.web.bind.annotation.RestController
  *
  * - `GET /system/configs`：配置项列表，可按 `tag` 过滤，`secret` 项已脱敏
  * - `GET /system/configs/{key}`：单个配置项（含前端渲染用的 `schema`）
+ * - `GET /system/configs/{key}/options`：配置项选项框内容（`providerSource=SERVER` 时由服务端动态生成）
  * - `PUT /system/configs/{key}`：写入覆盖值并持久化到 `sys_config`
  * - `DELETE /system/configs/{key}`：删除覆盖值，回退到默认值
  * - `GET /system/configs/{key}/properties`：生成可粘贴到 `application.properties` 的配置行
@@ -46,6 +47,18 @@ class JMicroConfigController(
 
     @GetMapping("/{key}")
     fun get(@PathVariable key: String): SystemItemInfo = findItem(key)
+
+    /**
+     * 配置项选项框内容
+     *
+     * 前端在打开编辑器时按需调用：`providerSource=SERVER` 的配置项由此拿到最新选项，
+     * `LOCAL` 的配置项直接返回静态的 `provider`。
+     */
+    @GetMapping("/{key}/options")
+    fun options(@PathVariable key: String): List<Pair<String, String>> {
+        val item = findItem(key)
+        return jmicroConfigService.getOptions(item)
+    }
 
     @PutMapping("/{key}")
     fun update(@PathVariable key: String, @RequestBody form: JMicroConfigForm): SystemItemInfo {

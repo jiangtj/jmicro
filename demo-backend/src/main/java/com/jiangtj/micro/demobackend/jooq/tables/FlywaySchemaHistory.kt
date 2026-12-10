@@ -134,7 +134,7 @@ open class FlywaySchemaHistory(
     /**
      * Create an aliased <code>flyway_schema_history</code> table reference
      */
-    constructor(alias: Name): this(alias, null)
+    constructor(alias: Name): this(alias, FLYWAY_SCHEMA_HISTORY)
 
     /**
      * Create a <code>flyway_schema_history</code> table reference
