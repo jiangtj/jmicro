@@ -2,6 +2,9 @@ package com.jiangtj.micro.auth.oidc
 
 import com.jiangtj.micro.auth.context.AuthRequest
 import io.github.oshai.kotlinlogging.KotlinLogging
+import io.jsonwebtoken.Claims
+import io.jsonwebtoken.Header
+import io.jsonwebtoken.JwtException
 import io.jsonwebtoken.Jwts
 import io.jsonwebtoken.Locator
 import org.junit.jupiter.api.Assertions.*
@@ -140,6 +143,65 @@ class JwtConverterTest {
         val authContext = converter.convert(authRequest)
 
         assertNotNull(authContext)
+        assertFalse(authContext.isLogin())
+    }
+
+    @Test
+    fun `test convert calls claims validator for matched locator`() {
+        val now = Date()
+        val jwt = Jwts.builder()
+            .subject("user123")
+            .issuer("https://auth.example.com")
+            .audience().add("test-client").and()
+            .issuedAt(now)
+            .expiration(Date(now.time + 3600000))
+            .header().add("kid", "test-key").and()
+            .signWith(secretKey)
+            .compact()
+
+        val authRequest: AuthRequest = mock()
+        `when`(authRequest.getHeaders("Authorization")).thenReturn(listOf("Bearer $jwt"))
+
+        var validated = false
+        val validatingLocator = object : Locator<Key>, JwtClaimsValidator {
+            override fun locate(header: Header): Key? = if (header.getKid() == "test-key") secretKey else null
+            override fun validate(header: Header, claims: Claims) {
+                validated = true
+            }
+        }
+
+        val converter = JwtConverter(listOf(validatingLocator))
+        val authContext = converter.convert(authRequest)
+
+        assertTrue(validated)
+        assertTrue(authContext.isLogin())
+    }
+
+    @Test
+    fun `test convert rejects token when claims validation fails`() {
+        val now = Date()
+        val jwt = Jwts.builder()
+            .subject("user123")
+            .issuer("https://auth.example.com")
+            .issuedAt(now)
+            .expiration(Date(now.time + 3600000))
+            .header().add("kid", "test-key").and()
+            .signWith(secretKey)
+            .compact()
+
+        val authRequest: AuthRequest = mock()
+        `when`(authRequest.getHeaders("Authorization")).thenReturn(listOf("Bearer $jwt"))
+
+        val validatingLocator = object : Locator<Key>, JwtClaimsValidator {
+            override fun locate(header: Header): Key? = if (header.getKid() == "test-key") secretKey else null
+            override fun validate(header: Header, claims: Claims) {
+                throw JwtException("issuer mismatch")
+            }
+        }
+
+        val converter = JwtConverter(listOf(validatingLocator))
+        val authContext = converter.convert(authRequest)
+
         assertFalse(authContext.isLogin())
     }
 }

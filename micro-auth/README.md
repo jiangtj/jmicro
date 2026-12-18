@@ -179,6 +179,14 @@ public class MyConfiguration {
 - **API 鉴权**：基于 OIDC 的 Bearer Token 校验能力。
 - **SPA OIDC 认证**：面向单页应用的 OIDC 认证流程支持。
 
+令牌验签后会校验声明：`iss` 需与 `issuer` 配置一致（未配置时取 `openid-configuration` 中的 `issuer`），配置 `audience` 后要求 `aud` 包含该值；`sub`、`exp`、`iat` 必填，`nbf`/`iat` 不能晚于当前时间。仅配置 `jwks-uri` 时请同时配置 `issuer`，否则令牌校验失败：
+
+```properties
+jmicro.jwt.oidc[0].openid-configuration=https://auth.example.com/.well-known/openid-configuration
+jmicro.jwt.oidc[0].issuer=https://auth.example.com
+jmicro.jwt.oidc[0].audience=my-client
+```
+
 可选的 **OIDC Server（Cas）** 能力位于 `micro-business` 模块（包 `com.jiangtj.micro.business.oidc.cas`，默认关闭），它复用本模块提供的 OIDC 基础能力，可作为你构建自有鉴权模块的参考实现。
 
 ## 测试

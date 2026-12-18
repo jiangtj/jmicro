@@ -100,7 +100,7 @@ Boot 大版本与 jmicro 的编译目标不匹配时，会出现自动配置类�
 | 前缀 | 关键属性 | 默认 |
 | --- | --- | --- |
 | `jmicro.auth` | `permission-match`、`path-separator` | `Simple`（可选 `Ant`/`ant`）、`:` |
-| `jmicro.jwt.oidc[]` | `pattern`、`matcher-style`、`jwks-uri`、`openid-configuration`、`order` | `*`、`ALWAYS`、`/`、`0` |
+| `jmicro.jwt.oidc[]` | `pattern`、`matcher-style`、`jwks-uri`、`openid-configuration`、`issuer`、`audience`、`order` | `*`、`ALWAYS`、`/`、`0`；`issuer`/`audience` 无默认（`issuer` 缺省取 discovery） |
 | `jmicro.flyway` | `clean-on-validation-error` | `false` |
 | `jmicro.config` | `enabled`、`file-path`、`kv.*` | `false`、`upload` |
 | `jmicro.pic.upload` | `enable`（唯一启动配置） | `true` |

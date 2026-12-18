@@ -35,6 +35,18 @@ public class OidcProperties implements OidcClient {
     @Nullable
     private String openidConfiguration;
 
+    /**
+     * 期望的令牌签发者（iss），需与令牌中的 iss 声明一致。
+     * 未配置时将使用 openid-configuration 中的 issuer；两者都没有时令牌校验会失败。
+     */
+    @Nullable
+    private String issuer;
+
+    /**
+     * 期望的令牌受众（aud），配置后要求令牌 aud 声明包含该值。
+     */
+    @Nullable
+    private String audience;
 
     @Nullable
     private Integer order;

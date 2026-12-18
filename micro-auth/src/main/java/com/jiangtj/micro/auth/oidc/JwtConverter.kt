@@ -5,6 +5,7 @@ import com.jiangtj.micro.auth.context.AuthContextConverter
 import com.jiangtj.micro.auth.context.AuthRequest
 import com.jiangtj.micro.common.exceptions.MicroException
 import io.github.oshai.kotlinlogging.KotlinLogging
+import io.jsonwebtoken.Header
 import io.jsonwebtoken.JwtParser
 import io.jsonwebtoken.Jwts
 import io.jsonwebtoken.Locator
@@ -20,11 +21,13 @@ class JwtConverter(private val locators: List<Locator<out Key>>) : AuthContextCo
             return AuthContext.unLogin()
         }
         try {
+            var matched: Locator<out Key>? = null
             val parser: JwtParser = Jwts.parser()
                 .keyLocator { header ->
                     locators.forEach { locator ->
                         val key = locator.locate(header)
                         if (key != null) {
+                            matched = locator
                             return@keyLocator key
                         }
                     }
@@ -33,6 +36,7 @@ class JwtConverter(private val locators: List<Locator<out Key>>) : AuthContextCo
                 .build()
             val claims = parser.parseSignedClaims(headers[0].substring(7))
             val payload = claims.payload
+            (matched as? JwtClaimsValidator)?.validate(claims.header, payload)
             return JwtAuthContext(payload)
         } catch (e: Exception) {
             log.error(e) { "parse jwt failed" }
