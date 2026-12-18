@@ -1,6 +1,7 @@
 package com.jiangtj.micro.auth.oidc
 
 import com.jiangtj.micro.auth.context.AuthRequest
+import com.sun.net.httpserver.HttpServer
 import io.jsonwebtoken.Claims
 import io.jsonwebtoken.Header
 import io.jsonwebtoken.JwtException
@@ -12,14 +13,20 @@ import org.mockito.Mockito.`when`
 import org.mockito.kotlin.mock
 import org.springframework.http.MediaType
 import org.springframework.test.web.client.MockRestServiceServer
+import org.springframework.test.web.client.ResponseCreator
 import org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo
+import org.springframework.test.web.client.response.MockRestResponseCreators.withServerError
 import org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess
+import org.springframework.web.client.ResourceAccessException
 import org.springframework.web.client.RestClient
+import java.net.InetSocketAddress
 import java.security.KeyPair
 import java.security.KeyPairGenerator
 import java.security.interfaces.RSAPublicKey
+import java.time.Duration
 import java.util.Base64
 import java.util.Date
+import java.util.concurrent.Executors
 
 class OidcLocatorTest {
 
@@ -345,5 +352,187 @@ class OidcLocatorTest {
 
         assertFalse(authContext.isLogin())
         server.verify()
+    }
+
+    private fun jwksJson(vararg keys: Pair<String, RSAPublicKey>): String {
+        val entries = keys.joinToString(",") { (kid, key) ->
+            """{"kty":"RSA","kid":"$kid","use":"sig","alg":"RS256","n":"${base64Url(key.modulus.toByteArray())}","e":"${base64Url(key.publicExponent.toByteArray())}"}"""
+        }
+        return """{"keys":[$entries]}"""
+    }
+
+    private fun serverWithSingleClient(
+        client: OidcProperties,
+        vararg responses: Pair<String, ResponseCreator>
+    ): Pair<OidcLocator, MockRestServiceServer> {
+        val builder = RestClient.builder()
+        val server = MockRestServiceServer.bindTo(builder).build()
+        responses.forEach { (url, creator) ->
+            server.expect(requestTo(url)).andRespond(creator)
+        }
+        return Pair(OidcLocator(listOf(client), builder.build()), server)
+    }
+
+    @Test
+    fun `test JwtConverter reuses cached discovery and jwks`() {
+        val (locator, server, _) = setupOidcServer()
+        val authRequest: AuthRequest = mock()
+        `when`(authRequest.getHeaders("Authorization")).thenReturn(listOf("Bearer ${rsaToken()}"))
+        val converter = JwtConverter(listOf(locator))
+
+        assertTrue(converter.convert(authRequest).isLogin())
+        assertTrue(converter.convert(authRequest).isLogin())
+        server.verify()
+    }
+
+    @Test
+    fun `test unknown kid triggers jwks fetch at most once within refresh interval`() {
+        val client = OidcProperties().apply {
+            jwksUri = "https://issuer.example.com/jwks"
+        }
+        val (locator, server) = serverWithSingleClient(
+            client,
+            "https://issuer.example.com/jwks" to withSuccess(
+                jwksJson("rsa-key" to keyPair.public as RSAPublicKey),
+                MediaType.APPLICATION_JSON
+            )
+        )
+
+        assertNull(locator.locate(kidHeader("unknown-1")))
+        assertNull(locator.locate(kidHeader("unknown-2")))
+        server.verify()
+    }
+
+    @Test
+    fun `test failed jwks fetch is rate limited`() {
+        val client = OidcProperties().apply {
+            jwksUri = "https://issuer.example.com/jwks"
+        }
+        val (locator, server) = serverWithSingleClient(
+            client,
+            "https://issuer.example.com/jwks" to withServerError()
+        )
+
+        assertNull(locator.locate(kidHeader("unknown-1")))
+        assertNull(locator.locate(kidHeader("unknown-2")))
+        server.verify()
+    }
+
+    @Test
+    fun `test jwks key cached by one provider is not reused for another provider`() {
+        val keyPairB = KeyPairGenerator.getInstance("RSA").apply {
+            initialize(2048)
+        }.generateKeyPair()
+        val publicKeyA = keyPair.public as RSAPublicKey
+        val publicKeyB = keyPairB.public as RSAPublicKey
+        val clientA = OidcProperties().apply {
+            matcherStyle = MatcherStyle.PREFIX
+            pattern = "a-"
+            jwksUri = "https://a.example.com/jwks"
+        }
+        val clientB = OidcProperties().apply {
+            matcherStyle = MatcherStyle.PREFIX
+            pattern = "b-"
+            jwksUri = "https://b.example.com/jwks"
+        }
+        val builder = RestClient.builder()
+        val server = MockRestServiceServer.bindTo(builder).build()
+        server.expect(requestTo("https://a.example.com/jwks"))
+            .andRespond(
+                withSuccess(jwksJson("a-1" to publicKeyA, "b-1" to publicKeyA), MediaType.APPLICATION_JSON)
+            )
+        server.expect(requestTo("https://b.example.com/jwks"))
+            .andRespond(withSuccess(jwksJson("b-1" to publicKeyB), MediaType.APPLICATION_JSON))
+        val locator = OidcLocator(listOf(clientA, clientB), builder.build())
+
+        val keyA = locator.locate(kidHeader("a-1"))
+        assertNotNull(keyA)
+        assertArrayEquals(publicKeyA.encoded, keyA!!.encoded)
+
+        val keyB = locator.locate(kidHeader("b-1"))
+        assertNotNull(keyB)
+        assertArrayEquals(publicKeyB.encoded, keyB!!.encoded)
+        server.verify()
+    }
+
+    @Test
+    fun `test provider failure does not block other providers`() {
+        val publicKey = keyPair.public as RSAPublicKey
+        val clientA = OidcProperties().apply {
+            openidConfiguration = "https://a.example.com/.well-known/openid-configuration"
+        }
+        val clientB = OidcProperties().apply {
+            jwksUri = "https://b.example.com/jwks"
+        }
+        val builder = RestClient.builder()
+        val server = MockRestServiceServer.bindTo(builder).build()
+        server.expect(requestTo("https://a.example.com/.well-known/openid-configuration"))
+            .andRespond(withServerError())
+        server.expect(requestTo("https://b.example.com/jwks"))
+            .andRespond(withSuccess(jwksJson("rsa-key" to publicKey), MediaType.APPLICATION_JSON))
+        val locator = OidcLocator(listOf(clientA, clientB), builder.build())
+
+        val key = locator.locate(kidHeader("rsa-key"))
+        assertNotNull(key)
+        assertArrayEquals(publicKey.encoded, key!!.encoded)
+        server.verify()
+    }
+
+    @Test
+    fun `test jwk without kid is skipped without aborting others`() {
+        val publicKey = keyPair.public as RSAPublicKey
+        val n = base64Url(publicKey.modulus.toByteArray())
+        val e = base64Url(publicKey.publicExponent.toByteArray())
+        val jwks = """
+            {"keys":[
+              {"kty":"RSA","use":"sig","alg":"RS256","n":"$n","e":"$e"},
+              {"kty":"RSA","kid":"rsa-key","use":"sig","alg":"RS256","n":"$n","e":"$e"}
+            ]}
+        """.trimIndent()
+        val client = OidcProperties().apply {
+            jwksUri = "https://issuer.example.com/jwks"
+        }
+        val (locator, server) = serverWithSingleClient(
+            client,
+            "https://issuer.example.com/jwks" to withSuccess(jwks, MediaType.APPLICATION_JSON)
+        )
+
+        val key = locator.locate(kidHeader("rsa-key"))
+        assertNotNull(key)
+        assertArrayEquals(publicKey.encoded, key!!.encoded)
+        server.verify()
+    }
+
+    @Test
+    fun `test configureRestClient enforces read timeout`() {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val executor = Executors.newCachedThreadPool { r ->
+            Thread(r).apply { isDaemon = true }
+        }
+        server.executor = executor
+        server.createContext("/slow") { exchange ->
+            try {
+                Thread.sleep(1000)
+            } catch (_: InterruptedException) {
+            }
+            exchange.sendResponseHeaders(200, -1)
+            exchange.close()
+        }
+        server.start()
+        try {
+            val rest = OidcLocator.configureRestClient(
+                RestClient.builder(),
+                Duration.ofSeconds(1),
+                Duration.ofMillis(100)
+            ).build()
+            val url = "http://127.0.0.1:${server.address.port}/slow"
+
+            assertThrows(ResourceAccessException::class.java) {
+                rest.get().uri(url).retrieve().body(String::class.java)
+            }
+        } finally {
+            server.stop(0)
+            executor.shutdownNow()
+        }
     }
 }

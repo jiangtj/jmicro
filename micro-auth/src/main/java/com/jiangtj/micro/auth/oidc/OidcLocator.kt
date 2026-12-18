@@ -10,10 +10,13 @@ import io.jsonwebtoken.JwtException
 import io.jsonwebtoken.Locator
 import io.jsonwebtoken.security.Jwks
 import org.springframework.core.annotation.Order
+import org.springframework.http.client.JdkClientHttpRequestFactory
 import org.springframework.util.AntPathMatcher
 import org.springframework.web.client.RestClient
 import org.springframework.web.client.body
+import java.net.http.HttpClient
 import java.security.Key
+import java.time.Duration
 import java.util.Date
 import java.util.concurrent.TimeUnit
 
@@ -23,8 +26,8 @@ const val ORDER: Int = 10000
 
 @Order(ORDER)
 class OidcLocator(
-    private val oidcProvider: List<OidcClient>,
-    val rest: RestClient = RestClient.create()
+    oidcProvider: List<OidcClient>,
+    val rest: RestClient = defaultRestClient()
 ) : Locator<Key>, JwtClaimsValidator {
 
     data class OICF(
@@ -36,36 +39,36 @@ class OidcLocator(
         val keys: List<*>
     )
 
-    private data class CachedKey(
-        val key: Key,
-        val oidc: OidcClient
-    )
+    private val jwksParser = Jwks.parser().build()
 
-    private val cache: Cache<String, CachedKey> = Caffeine.newBuilder()
-        .expireAfterAccess(10, TimeUnit.DAYS)
-        .build()
-
-    private val discoveryCache: Cache<String, OICF> = Caffeine.newBuilder()
-        .maximumSize(100)
-        .expireAfterWrite(1, TimeUnit.HOURS)
-        .build()
+    private val providers: List<ProviderState> = oidcProvider.map { ProviderState(it) }
 
     override fun locate(header: Header): Key? {
         val kid = header.getKid() ?: return null
 
-        cache.getIfPresent(kid)?.let { return it.key }
-
-        oidcProvider.forEach {
-            if (match(it, kid)) {
-                log.debug { "matched oidc configuration: $it" }
-                val key = handle(it, kid)
-                if (key != null) {
-                    return key
-                }
-                log.debug { "no key for oidc kid: $kid" }
+        var matched = false
+        for (provider in providers) {
+            if (!match(provider.oidc, kid)) {
+                continue
             }
+            matched = true
+            log.debug { "matched oidc configuration: ${provider.oidc}" }
+            val key = try {
+                provider.resolveKey(kid)
+            } catch (e: Exception) {
+                log.warn { "failed to load jwks for oidc kid: $kid, ${e.message}" }
+                null
+            }
+            if (key != null) {
+                return key
+            }
+            log.debug { "no key for oidc kid: $kid" }
         }
-        log.debug { "no matched oidc for kid: $kid" }
+        if (matched) {
+            log.debug { "no matched oidc key for kid: $kid" }
+        } else {
+            log.debug { "no matched oidc for kid: $kid" }
+        }
         return null
     }
 
@@ -75,18 +78,18 @@ class OidcLocator(
      */
     override fun validate(header: Header, claims: Claims) {
         val kid = header.getKid() ?: throw JwtException("missing kid")
-        val oidc = cache.getIfPresent(kid)?.oidc
-            ?: oidcProvider.firstOrNull { match(it, kid) }
+        val provider = providers.firstOrNull { match(it.oidc, kid) && it.cachedKey(kid) != null }
+            ?: providers.firstOrNull { match(it.oidc, kid) }
             ?: throw JwtException("no matched oidc for kid: $kid")
 
-        val expectedIssuer = resolveIssuer(oidc)
+        val expectedIssuer = provider.resolveIssuer()
             ?: throw JwtException("no issuer configured for oidc kid: $kid")
         val issuer = claims.issuer
         if (issuer.isNullOrBlank() || issuer != expectedIssuer) {
             throw JwtException("issuer mismatch: expected '$expectedIssuer', got '$issuer'")
         }
 
-        val expectedAudience = oidc.audience
+        val expectedAudience = provider.oidc.audience
         if (!expectedAudience.isNullOrBlank() && claims.audience?.contains(expectedAudience) != true) {
             throw JwtException("audience mismatch: expected '$expectedAudience', got ${claims.audience}")
         }
@@ -111,29 +114,6 @@ class OidcLocator(
         }
     }
 
-    private fun resolveIssuer(oidc: OidcClient): String? {
-        val configured = oidc.issuer?.takeIf { it.isNotBlank() }
-        val discovered = oidc.openidConfiguration
-            ?.let { loadDiscovery(it)?.issuer?.takeIf { issuer -> issuer.isNotBlank() } }
-        if (configured != null && discovered != null && configured != discovered) {
-            log.warn { "oidc issuer mismatch: configured '$configured', discovered '$discovered'" }
-            throw JwtException("oidc issuer mismatch: configured '$configured', discovered '$discovered'")
-        }
-        return configured ?: discovered
-    }
-
-    private fun loadDiscovery(uri: String): OICF? {
-        discoveryCache.getIfPresent(uri)?.let { return it }
-        val oicf = rest.get().uri(uri)
-            .retrieve()
-            .body<OICF>()
-        log.debug { "oidc configuration: $oicf" }
-        if (oicf != null) {
-            discoveryCache.put(uri, oicf)
-        }
-        return oicf
-    }
-
     fun match(oidc: OidcClient, kid: String): Boolean {
         if (oidc.matcherStyle == MatcherStyle.ALWAYS) {
             return true
@@ -150,31 +130,160 @@ class OidcLocator(
         return false
     }
 
-    fun handle(oidc: OidcClient, kid: String): Key? {
-        var jwksUri = oidc.jwksUri
+    /**
+     * 每个 OIDC provider 独立的 discovery / JWKS 缓存与限流状态，
+     * 避免不同 provider 之间共享 kid 缓存、失败或限流互相影响。
+     */
+    private inner class ProviderState(val oidc: OidcClient) {
 
-        val openidConfigUri = oidc.openidConfiguration
-        if (jwksUri == null && openidConfigUri != null) {
-            jwksUri = loadDiscovery(openidConfigUri)?.jwks_uri
-        }
+        private val discoveryCache: Cache<String, OICF> = Caffeine.newBuilder()
+            .maximumSize(MAX_CACHED_DISCOVERY)
+            .expireAfterWrite(DISCOVERY_CACHE_TTL.toNanos(), TimeUnit.NANOSECONDS)
+            .build()
 
-        if (jwksUri == null) {
-            log.debug { "no jwks_uri for oidc: $oidc" }
-            return null
-        }
+        private val keyCache: Cache<String, Key> = Caffeine.newBuilder()
+            .maximumSize(MAX_CACHED_KEYS)
+            .expireAfterWrite(KEY_CACHE_TTL.toNanos(), TimeUnit.NANOSECONDS)
+            .build()
 
-        rest.get().uri(jwksUri)
-            .retrieve()
-            .body<JwksSet>()
-            ?.keys
-            ?.forEach { key ->
-                val parse = Jwks.parser().build().parse(JsonUtils.toJson(key))
-                log.debug { "oidc key: $parse" }
-                val fetchKid = parse["kid"] as String
-                val fetchKey = parse.toKey()
-                cache.put(fetchKid, CachedKey(fetchKey, oidc))
+        private val jwksLock = Any()
+        private val discoveryLock = Any()
+
+        @Volatile
+        private var lastJwksFetchNanos: Long? = null
+
+        @Volatile
+        private var lastDiscoveryFetchNanos: Long? = null
+
+        fun cachedKey(kid: String): Key? = keyCache.getIfPresent(kid)
+
+        fun resolveKey(kid: String): Key? {
+            keyCache.getIfPresent(kid)?.let { return it }
+            synchronized(jwksLock) {
+                keyCache.getIfPresent(kid)?.let { return it }
+                val now = System.nanoTime()
+                val last = lastJwksFetchNanos
+                if (last != null && now - last < MIN_FETCH_INTERVAL_NANOS) {
+                    log.debug { "skip jwks fetch for kid: $kid, rate limited" }
+                    return null
+                }
+                lastJwksFetchNanos = now
+                val jwksUri = resolveJwksUri()
+                if (jwksUri == null) {
+                    log.debug { "no jwks_uri for oidc: $oidc" }
+                    return null
+                }
+                refreshJwks(jwksUri)
+                return keyCache.getIfPresent(kid)
             }
+        }
 
-        return cache.getIfPresent(kid)?.key
+        fun resolveIssuer(): String? {
+            val configured = oidc.issuer?.takeIf { it.isNotBlank() }
+            val discovered = oidc.openidConfiguration
+                ?.let { loadDiscovery(it)?.issuer?.takeIf { issuer -> issuer.isNotBlank() } }
+            if (configured != null && discovered != null && configured != discovered) {
+                log.warn { "oidc issuer mismatch: configured '$configured', discovered '$discovered'" }
+                throw JwtException("oidc issuer mismatch: configured '$configured', discovered '$discovered'")
+            }
+            return configured ?: discovered
+        }
+
+        private fun resolveJwksUri(): String? {
+            var jwksUri = oidc.jwksUri
+            val openidConfigUri = oidc.openidConfiguration
+            if (jwksUri == null && openidConfigUri != null) {
+                jwksUri = loadDiscovery(openidConfigUri)?.jwks_uri
+            }
+            return jwksUri
+        }
+
+        private fun loadDiscovery(uri: String): OICF? {
+            discoveryCache.getIfPresent(uri)?.let { return it }
+            synchronized(discoveryLock) {
+                discoveryCache.getIfPresent(uri)?.let { return it }
+                val now = System.nanoTime()
+                val last = lastDiscoveryFetchNanos
+                if (last != null && now - last < MIN_FETCH_INTERVAL_NANOS) {
+                    log.debug { "skip oidc discovery fetch, rate limited: $uri" }
+                    return null
+                }
+                lastDiscoveryFetchNanos = now
+                return try {
+                    val oicf = rest.get().uri(uri)
+                        .retrieve()
+                        .body<OICF>()
+                    log.debug { "oidc configuration: $oicf" }
+                    if (oicf != null) {
+                        discoveryCache.put(uri, oicf)
+                    }
+                    oicf
+                } catch (e: Exception) {
+                    log.warn { "failed to fetch oidc configuration from $uri: ${e.message}" }
+                    null
+                }
+            }
+        }
+
+        private fun refreshJwks(jwksUri: String) {
+            try {
+                val jwks = rest.get().uri(jwksUri)
+                    .retrieve()
+                    .body<JwksSet>()
+                if (jwks == null) {
+                    log.debug { "empty jwks response from $jwksUri" }
+                    return
+                }
+                val keys = HashMap<String, Key>()
+                jwks.keys.forEach { key ->
+                    try {
+                        val parse = jwksParser.parse(JsonUtils.toJson(key))
+                        val fetchKid = parse["kid"] as? String
+                        if (fetchKid.isNullOrBlank()) {
+                            log.debug { "skip jwk without kid" }
+                            return@forEach
+                        }
+                        val fetchKey = parse.toKey()
+                        log.debug { "oidc key: $parse" }
+                        keys[fetchKid] = fetchKey
+                    } catch (e: Exception) {
+                        log.debug { "skip invalid jwk: ${e.message}" }
+                    }
+                }
+                keyCache.putAll(keys)
+                keyCache.asMap().keys.filter { it !in keys }.forEach { keyCache.invalidate(it) }
+            } catch (e: Exception) {
+                log.warn { "failed to fetch jwks from $jwksUri: ${e.message}" }
+            }
+        }
+    }
+
+    companion object {
+        val DEFAULT_CONNECT_TIMEOUT: Duration = Duration.ofSeconds(2)
+        val DEFAULT_READ_TIMEOUT: Duration = Duration.ofSeconds(5)
+        val MIN_FETCH_INTERVAL: Duration = Duration.ofSeconds(10)
+        val KEY_CACHE_TTL: Duration = Duration.ofHours(1)
+        val DISCOVERY_CACHE_TTL: Duration = Duration.ofHours(1)
+        const val MAX_CACHED_KEYS: Long = 100
+        const val MAX_CACHED_DISCOVERY: Long = 10
+
+        private val MIN_FETCH_INTERVAL_NANOS: Long = MIN_FETCH_INTERVAL.toNanos()
+
+        fun configureRestClient(
+            builder: RestClient.Builder,
+            connectTimeout: Duration = DEFAULT_CONNECT_TIMEOUT,
+            readTimeout: Duration = DEFAULT_READ_TIMEOUT
+        ): RestClient.Builder {
+            val httpClient = HttpClient.newBuilder()
+                .connectTimeout(connectTimeout)
+                .build()
+            val requestFactory = JdkClientHttpRequestFactory(httpClient).apply {
+                setReadTimeout(readTimeout)
+            }
+            return builder.requestFactory(requestFactory)
+        }
+
+        fun defaultRestClient(): RestClient =
+            configureRestClient(RestClient.builder()).build()
     }
 }

@@ -187,6 +187,8 @@ jmicro.jwt.oidc[0].issuer=https://auth.example.com
 jmicro.jwt.oidc[0].audience=my-client
 ```
 
+远端 discovery / JWKS 拉取默认连接超时 2s、读取超时 5s。每个 OIDC provider 独立缓存 discovery 与 JWKS（JWKS 缓存 1 小时、最多 100 个 key，刷新时移除已撤销的 key），kid 未命中时限制 JWKS 刷新频率（至少间隔 10s）；单个 provider 的拉取失败或异常 JWK 只影响自身，不会阻断其他 provider。
+
 可选的 **OIDC Server（Cas）** 能力位于 `micro-business` 模块（包 `com.jiangtj.micro.business.oidc.cas`，默认关闭），它复用本模块提供的 OIDC 基础能力，可作为你构建自有鉴权模块的参考实现。
 
 ## 测试

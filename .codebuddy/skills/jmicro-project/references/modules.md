@@ -87,7 +87,7 @@ Boot 大版本与 jmicro 的编译目标不匹配时，会出现自动配置类�
 - **micro-auth**：
   - `AuthAutoConfiguration` — `@EnableConfigurationProperties(AuthProperties)`，注册 `AuthContextFactory`（收集所有 `AuthContextConverter`、`AuthContextHandler`）
   - `ServletAutoConfiguration` — 仅 Servlet 栈；注册默认 `AuthService`、`AuthHolder` 及 `@HasLogin`/`@HasSubject`/`@HasRole`/`@HasPermission` 四个 Advisor
-  - `OpenIDConnectAutoConfiguration` — OIDC 客户端（JWKS / well-known → `JwtConverter`）
+  - `OpenIDConnectAutoConfiguration` — OIDC 客户端（JWKS / well-known → `JwtConverter`，拉取带超时、per-provider 缓存与限流）
 - **micro-business**：
   - `MicroFlywayAutoConfiguration` — 校验失败自动 clean（需 classpath 有 Flyway）
   - `JMicroConfigAutoConfiguration` — `JMicroConfigService` + 默认 `InMemoryJMicroConfigSaver`
