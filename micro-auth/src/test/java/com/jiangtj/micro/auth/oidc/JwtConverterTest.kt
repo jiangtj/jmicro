@@ -20,15 +20,33 @@ class JwtConverterTest {
     private val log = KotlinLogging.logger {}
 
     private val secretKey: SecretKey = Jwts.SIG.HS256.key().build()
-    
+
     private val testLocator = Locator<Key> { header -> if (header.getKid() == "test-key") secretKey else null }
+
+    private fun requestWithHeader(vararg values: String): AuthRequest {
+        val authRequest: AuthRequest = mock()
+        `when`(authRequest.getHeaders("Authorization")).thenReturn(values.toList())
+        return authRequest
+    }
+
+    private fun signToken(kid: String, key: SecretKey = secretKey, expired: Boolean = false): String {
+        val now = Date()
+        return Jwts.builder()
+            .subject("user123")
+            .issuer("https://auth.example.com")
+            .issuedAt(now)
+            .expiration(Date(now.time + if (expired) -3600000 else 3600000))
+            .header().add("kid", kid).and()
+            .signWith(key)
+            .compact()
+    }
 
     @Test
     fun `test convert with valid JWT token`() {
         // 创建有效的 JWT token
         val now = Date()
         val expiry = Date(now.time + 3600000) // 1小时后过期
-        
+
         val jwt = Jwts.builder()
             .subject("user123")
             .issuer("https://auth.example.com")
@@ -44,15 +62,12 @@ class JwtConverterTest {
 
         log.info { "jwt: $jwt" }
 
-        val authRequest: AuthRequest = mock()
-        `when`(authRequest.getHeaders("Authorization")).thenReturn(listOf("Bearer $jwt"))
-
         val converter = JwtConverter(listOf(testLocator))
-        val authContext = converter.convert(authRequest)
+        val authContext = converter.convert(requestWithHeader("Bearer $jwt"))
 
         assertNotNull(authContext)
         assertTrue(authContext is JwtAuthContext)
-        assertEquals("user123", authContext.subject().id)
+        assertEquals("user123", authContext!!.subject().id)
         assertEquals("john_doe", authContext.subject().name)
         assertEquals("John Doe", authContext.subject().displayName)
         assertEquals("https://example.com/avatar.jpg", authContext.subject().avatar)
@@ -61,106 +76,86 @@ class JwtConverterTest {
     }
 
     @Test
-    fun `test convert with invalid JWT token`() {
-        val authRequest: AuthRequest = mock()
-        `when`(authRequest.getHeaders("Authorization")).thenReturn(listOf("Bearer invalid.jwt.token"))
-
+    fun `test convert with invalid JWT token returns null`() {
         val converter = JwtConverter(listOf(testLocator))
-        val authContext = converter.convert(authRequest)
+        val authContext = converter.convert(requestWithHeader("Bearer invalid.jwt.token"))
 
-        assertNotNull(authContext)
-        assertFalse(authContext.isLogin())
+        // 非本体系可识别的 JWT，返回 null 让后续转换器继续尝试
+        assertNull(authContext)
     }
 
     @Test
-    fun `test convert with no Authorization header`() {
-        val authRequest: AuthRequest = mock()
-        `when`(authRequest.getHeaders("Authorization")).thenReturn(emptyList())
-
+    fun `test convert with opaque bearer token returns null`() {
         val converter = JwtConverter(listOf(testLocator))
-        val authContext = converter.convert(authRequest)
+        val authContext = converter.convert(requestWithHeader("Bearer opaque-session-token"))
 
-        assertNotNull(authContext)
-        assertFalse(authContext.isLogin())
+        assertNull(authContext)
     }
 
     @Test
-    fun `test convert with multiple Authorization headers`() {
-        val authRequest: AuthRequest = mock()
-        `when`(authRequest.getHeaders("Authorization")).thenReturn(listOf("Bearer token1", "Bearer token2"))
-
+    fun `test convert with no Authorization header returns null`() {
         val converter = JwtConverter(listOf(testLocator))
-        val authContext = converter.convert(authRequest)
+        val authContext = converter.convert(requestWithHeader())
 
-        assertNotNull(authContext)
-        assertFalse(authContext.isLogin())
+        assertNull(authContext)
     }
 
     @Test
-    fun `test convert with JWT token but no matching key`() {
-        // 创建 JWT token，但使用不匹配的 kid
-        val now = Date()
-        val expiry = Date(now.time + 3600000)
-        
-        val jwt = Jwts.builder()
-            .subject("user123")
-            .issuer("https://auth.example.com")
-            .issuedAt(now)
-            .expiration(expiry)
-            .header().add("kid", "unknown-key").and()
-            .signWith(secretKey)
-            .compact()
-
-        val authRequest: AuthRequest = mock()
-        `when`(authRequest.getHeaders("Authorization")).thenReturn(listOf("Bearer $jwt"))
-
+    fun `test convert with multiple Authorization headers returns null`() {
         val converter = JwtConverter(listOf(testLocator))
-        val authContext = converter.convert(authRequest)
+        val authContext = converter.convert(requestWithHeader("Bearer token1", "Bearer token2"))
 
-        assertNotNull(authContext)
-        assertFalse(authContext.isLogin())
+        assertNull(authContext)
     }
 
     @Test
-    fun `test convert with expired JWT token`() {
-        // 创建已过期的 JWT token
-        val now = Date()
-        val expiry = Date(now.time - 3600000) // 1小时前过期
-        
-        val jwt = Jwts.builder()
-            .subject("user123")
-            .issuer("https://auth.example.com")
-            .issuedAt(now)
-            .expiration(expiry)
-            .header().add("kid", "test-key").and()
-            .signWith(secretKey)
-            .compact()
+    fun `test convert with non bearer Authorization header returns null`() {
+        val converter = JwtConverter(listOf(testLocator))
 
-        val authRequest: AuthRequest = mock()
-        `when`(authRequest.getHeaders("Authorization")).thenReturn(listOf("Bearer $jwt"))
+        assertNull(converter.convert(requestWithHeader("Basic dXNlcjpwYXNz")))
+        assertNull(converter.convert(requestWithHeader("Bearer")))
+        assertNull(converter.convert(requestWithHeader("Bearer ")))
+        assertNull(converter.convert(requestWithHeader("x")))
+    }
+
+    @Test
+    fun `test convert with JWT token but no matching key returns null`() {
+        // 创建 JWT token，但使用不匹配的 kid：不属于当前 locator 体系
+        val jwt = signToken("unknown-key")
 
         val converter = JwtConverter(listOf(testLocator))
-        val authContext = converter.convert(authRequest)
+        val authContext = converter.convert(requestWithHeader("Bearer $jwt"))
+
+        assertNull(authContext)
+    }
+
+    @Test
+    fun `test convert with invalid signature returns unLogin`() {
+        // kid 命中本体系 locator，但签名密钥错误：明确属于本体系且校验失败
+        val otherKey = Jwts.SIG.HS256.key().build()
+        val jwt = signToken("test-key", otherKey)
+
+        val converter = JwtConverter(listOf(testLocator))
+        val authContext = converter.convert(requestWithHeader("Bearer $jwt"))
 
         assertNotNull(authContext)
-        assertFalse(authContext.isLogin())
+        assertFalse(authContext!!.isLogin())
+    }
+
+    @Test
+    fun `test convert with expired JWT token returns unLogin`() {
+        val jwt = signToken("test-key", expired = true)
+
+        val converter = JwtConverter(listOf(testLocator))
+        val authContext = converter.convert(requestWithHeader("Bearer $jwt"))
+
+        assertNotNull(authContext)
+        assertFalse(authContext!!.isLogin())
     }
 
     @Test
     fun `test convert calls claims validator for matched locator`() {
-        val now = Date()
-        val jwt = Jwts.builder()
-            .subject("user123")
-            .issuer("https://auth.example.com")
-            .audience().add("test-client").and()
-            .issuedAt(now)
-            .expiration(Date(now.time + 3600000))
-            .header().add("kid", "test-key").and()
-            .signWith(secretKey)
-            .compact()
-
-        val authRequest: AuthRequest = mock()
-        `when`(authRequest.getHeaders("Authorization")).thenReturn(listOf("Bearer $jwt"))
+        val jwt = signToken("test-key")
 
         var validated = false
         val validatingLocator = object : Locator<Key>, JwtClaimsValidator {
@@ -171,26 +166,16 @@ class JwtConverterTest {
         }
 
         val converter = JwtConverter(listOf(validatingLocator))
-        val authContext = converter.convert(authRequest)
+        val authContext = converter.convert(requestWithHeader("Bearer $jwt"))
 
         assertTrue(validated)
-        assertTrue(authContext.isLogin())
+        assertNotNull(authContext)
+        assertTrue(authContext!!.isLogin())
     }
 
     @Test
     fun `test convert rejects token when claims validation fails`() {
-        val now = Date()
-        val jwt = Jwts.builder()
-            .subject("user123")
-            .issuer("https://auth.example.com")
-            .issuedAt(now)
-            .expiration(Date(now.time + 3600000))
-            .header().add("kid", "test-key").and()
-            .signWith(secretKey)
-            .compact()
-
-        val authRequest: AuthRequest = mock()
-        `when`(authRequest.getHeaders("Authorization")).thenReturn(listOf("Bearer $jwt"))
+        val jwt = signToken("test-key")
 
         val validatingLocator = object : Locator<Key>, JwtClaimsValidator {
             override fun locate(header: Header): Key? = if (header.getKid() == "test-key") secretKey else null
@@ -200,8 +185,9 @@ class JwtConverterTest {
         }
 
         val converter = JwtConverter(listOf(validatingLocator))
-        val authContext = converter.convert(authRequest)
+        val authContext = converter.convert(requestWithHeader("Bearer $jwt"))
 
-        assertFalse(authContext.isLogin())
+        assertNotNull(authContext)
+        assertFalse(authContext!!.isLogin())
     }
 }

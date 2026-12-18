@@ -323,7 +323,8 @@ class OidcLocatorTest {
 
         val authContext = JwtConverter(listOf(locator)).convert(authRequest)
 
-        assertTrue(authContext.isLogin())
+        assertNotNull(authContext)
+        assertTrue(authContext!!.isLogin())
         assertEquals("user123", authContext.subject().id)
         server.verify()
     }
@@ -337,7 +338,8 @@ class OidcLocatorTest {
 
         val authContext = JwtConverter(listOf(locator)).convert(authRequest)
 
-        assertFalse(authContext.isLogin())
+        assertNotNull(authContext)
+        assertFalse(authContext!!.isLogin())
         server.verify()
     }
 
@@ -350,7 +352,8 @@ class OidcLocatorTest {
 
         val authContext = JwtConverter(listOf(locator)).convert(authRequest)
 
-        assertFalse(authContext.isLogin())
+        assertNotNull(authContext)
+        assertFalse(authContext!!.isLogin())
         server.verify()
     }
 
@@ -380,8 +383,8 @@ class OidcLocatorTest {
         `when`(authRequest.getHeaders("Authorization")).thenReturn(listOf("Bearer ${rsaToken()}"))
         val converter = JwtConverter(listOf(locator))
 
-        assertTrue(converter.convert(authRequest).isLogin())
-        assertTrue(converter.convert(authRequest).isLogin())
+        assertTrue(converter.convert(authRequest)?.isLogin() == true)
+        assertTrue(converter.convert(authRequest)?.isLogin() == true)
         server.verify()
     }
 
