@@ -33,7 +33,7 @@ class LoginController(
     fun me(): MeResult {
         val subject = authService.subject
         val authorization = authService.authorization
-        return MeResult(subject.id, subject.displayName, authorization.roles(), authorization.permissions())
+        return MeResult(subject.id, subject.displayName ?: subject.id, authorization.roles(), authorization.permissions())
     }
 
     data class LoginRequest(
