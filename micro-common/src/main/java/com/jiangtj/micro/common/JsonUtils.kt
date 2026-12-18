@@ -9,7 +9,6 @@ import tools.jackson.module.kotlin.KotlinModule
 import tools.jackson.module.kotlin.readValue
 import java.io.IOException
 
-@Slf4j
 object JsonUtils {
     val log = KotlinLogging.logger {}
     var jsonMapper: JsonMapper
