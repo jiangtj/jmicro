@@ -13,7 +13,7 @@ public interface AuthContext {
     }
 
     static AuthContext unLogin() {
-        return UnLoginContextImpl.self;
+        return UnLoginContextImpl.self();
     }
 
     static AuthContext create(String subjectId) {

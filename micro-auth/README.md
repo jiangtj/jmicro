@@ -81,7 +81,7 @@ class ExampleService {
 
 ### 处理授权上下文
 
-常见场景：认证与授权过程分离，认证后需补全授权信息，此时使用 `AuthContextHandler`：
+常见场景：认证与授权过程分离，认证后需补全授权信息，此时使用 `AuthContextHandler`（仅对已登录上下文执行，未登录请求不会触发 handler）：
 
 ```java
 @Order(Number)
