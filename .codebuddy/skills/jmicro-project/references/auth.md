@@ -175,4 +175,5 @@ class ApiExceptionHandler : ResponseEntityExceptionHandler() {
 
 - 客户端能力在 `com.jiangtj.micro.auth.oidc`，配置 `jmicro.jwt.oidc[]`（`jwks-uri` 或 `openid-configuration`），内置 `JwtConverter` 完成 token → 上下文转换。
 - OIDC 令牌在验签后会强制校验声明：`iss` 必须与 `issuer` 配置（未配置时取 `openid-configuration` 的 `issuer`）一致，配置了 `audience` 时 `aud` 必须包含该值；`sub`、`exp`、`iat` 必填，`nbf`/`iat` 不能晚于当前时间。只配 `jwks-uri` 而不配 `issuer` 时令牌校验会失败。
+- 远端 discovery / JWKS 拉取有连接（2s）/读取（5s）超时；每个 provider 独立缓存 discovery 与 JWKS（TTL 1h，JWKS 最多 100 key），kid 未命中时 JWKS 刷新限流（10s 一次）；单个 provider 失败或非法 JWK 不影响其他 provider。
 - 自建授权服务器用 `micro-business` 的 `jmicro.oidc.server.*`（默认关闭），一般项目无需启用。
