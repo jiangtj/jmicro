@@ -13,6 +13,7 @@ dependencies {
 
     // optional web stack
     compileOnly("org.springframework.boot:spring-boot-starter-web")
+    testImplementation("org.springframework.boot:spring-boot-starter-web")
 
     testImplementation(project(":micro-test"))
     testImplementation("org.springframework.boot:spring-boot-starter-test")

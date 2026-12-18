@@ -2,6 +2,7 @@ package com.jiangtj.micro.auth.servlet;
 
 import com.jiangtj.micro.auth.context.AuthRequest;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpSession;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.server.RequestPath;
@@ -65,7 +66,8 @@ public final class ServletAuthRequest implements AuthRequest {
     @Override
     @SuppressWarnings("unchecked")
     public <T> T getSessionAttribute(String name) {
-        return (T) request.getSession().getAttribute(name);
+        HttpSession session = request.getSession(false);
+        return session != null ? (T) session.getAttribute(name) : null;
     }
 
 }
