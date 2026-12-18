@@ -124,7 +124,7 @@ public class AuthService extends DefaultAuthService {
 
 ### 多账号体系
 
-`AuthContextConverter` 的返回值可以为 `null`：返回 `null` 时会继续使用下一个转换器。因此很容易实现多账号体系——编写多个转换器各自处理授权上下文，不支持的返回 `null` 交由后续处理。建议通过 `Subject` 的 `issuer` 与 `type` 区分，例如 `issuer` 使用授权服务器地址、`type` 使用固定的账号体系标识。
+`AuthContextConverter` 的返回值可以为 `null`：返回 `null` 时会继续使用下一个转换器；返回 `AuthContext.unLogin()` 则会终止转换链，直接判定未登录（仅当请求明确属于本账号体系、但凭证校验失败时使用）。因此很容易实现多账号体系——编写多个转换器各自处理授权上下文，不支持的返回 `null` 交由后续处理。建议通过 `Subject` 的 `issuer` 与 `type` 区分，例如 `issuer` 使用授权服务器地址、`type` 使用固定的账号体系标识。
 
 ### 自定义注解
 
