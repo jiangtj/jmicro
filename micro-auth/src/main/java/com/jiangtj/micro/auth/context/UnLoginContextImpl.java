@@ -5,7 +5,11 @@ import com.jiangtj.micro.auth.exceptions.AuthExceptionUtils;
 
 public class UnLoginContextImpl implements AuthContext {
 
-    public static UnLoginContextImpl self = new UnLoginContextImpl();
+    private static final UnLoginContextImpl SELF = new UnLoginContextImpl();
+
+    static UnLoginContextImpl self() {
+        return SELF;
+    }
 
     @Override
     public boolean isLogin() {
