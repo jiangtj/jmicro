@@ -13,5 +13,16 @@ public interface OidcClient extends Ordered {
 
     @Nullable String getJwksUri();
 
-    @Nullable String getOpenidConfiguration() ;
+    @Nullable String getOpenidConfiguration();
+
+    /**
+     * 期望的令牌签发者（iss）。令牌中的 iss 必须与此值一致；
+     * 未配置时将使用 openid-configuration 中的 issuer。
+     */
+    @Nullable String getIssuer();
+
+    /**
+     * 期望的令牌受众（aud）。配置后要求令牌的 aud 声明包含该值。
+     */
+    @Nullable String getAudience();
 }
