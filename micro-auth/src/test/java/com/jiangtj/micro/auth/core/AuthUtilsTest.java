@@ -30,6 +30,16 @@ class AuthUtilsTest {
         assertThrows(NoPermissionException.class, () -> AuthUtils.hasAntPermission(ctx, Logic.OR, "a:a:a", "c:c"));
     }
 
+    @Test
+    void hasAntPermissionWithCustomSeparator() {
+        AuthContext ctx = createPermissionContext("a.*");
+        assertDoesNotThrow(() -> AuthUtils.hasAntPermission(ctx, ".", Logic.AND, "a.b"));
+        assertThrows(NoPermissionException.class, () -> AuthUtils.hasAntPermission(ctx, ".", Logic.AND, "a.b.c"));
+        assertThrows(NoPermissionException.class, () -> AuthUtils.hasAntPermission(ctx, ".", Logic.AND, "a:b"));
+        assertDoesNotThrow(() -> AuthUtils.hasAntPermission(ctx, Logic.AND, "a.b.c"));
+        assertDoesNotThrow(() -> AuthUtils.hasAntPermission(ctx, "", Logic.AND, "a.b.c"));
+    }
+
 
     AuthContext createPermissionContext(String... permissions) {
         return AuthContext.create(new Subject(), Authorization.create(List.of(), List.of(permissions)));

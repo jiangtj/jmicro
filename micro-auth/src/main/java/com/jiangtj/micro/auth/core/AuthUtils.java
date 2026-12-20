@@ -53,10 +53,21 @@ public interface AuthUtils {
         }
     }
 
-    AntPathMatcher dotMatcher = new AntPathMatcher(":");
+    String DEFAULT_PATH_SEPARATOR = ":";
 
+    AntPathMatcher defaultAntMatcher = new AntPathMatcher(DEFAULT_PATH_SEPARATOR);
+
+    /**
+     * 使用默认分隔符 {@code ":"} 的 Ant 权限匹配，忽略 {@code jmicro.auth.path-separator} 配置。
+     * 需要遵循配置时请使用 {@link #hasAntPermission(AuthContext, String, Logic, String...)}。
+     */
     static void hasAntPermission(AuthContext ctx, Logic logic, String... permissions) {
-        hasAntPermission(ctx, dotMatcher, logic, permissions);
+        hasAntPermission(ctx, defaultAntMatcher, logic, permissions);
+    }
+
+    static void hasAntPermission(AuthContext ctx, String pathSeparator, Logic logic, String... permissions) {
+        String separator = StringUtils.hasLength(pathSeparator) ? pathSeparator : DEFAULT_PATH_SEPARATOR;
+        hasAntPermission(ctx, new AntPathMatcher(separator), logic, permissions);
     }
 
     static void hasAntPermission(AuthContext ctx, AntPathMatcher matcher, Logic logic, String... permissions) {

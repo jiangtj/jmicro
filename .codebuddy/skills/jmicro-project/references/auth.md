@@ -148,13 +148,16 @@ class RolePermissionResolver(private val permissionRepository: SysPermissionRepo
 
 ## 自定义鉴权方式
 
-覆盖 `AuthService` 即可，`AuthUtils.hasAntPermission(ctx, logic, permissions)` 可复用 ant 匹配：
+覆盖 `AuthService` 即可，`AuthUtils.hasAntPermission(ctx, pathSeparator, logic, permissions)` 可复用 ant 匹配（传入 `jmicro.auth.path-separator`，默认 `:`；不传分隔符的重载固定使用 `:`）：
 
 ```kotlin
 @Service
 class AuthService : DefaultAuthService() {
+    @Resource
+    private lateinit var properties: AuthProperties
+
     override fun hasPermission(logic: Logic, vararg permissions: String) {
-        AuthUtils.hasAntPermission(context, logic, *permissions)
+        AuthUtils.hasAntPermission(context, properties.pathSeparator, logic, *permissions)
     }
 }
 ```
