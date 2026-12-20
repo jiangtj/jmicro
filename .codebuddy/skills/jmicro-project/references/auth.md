@@ -6,8 +6,8 @@
 | --- | --- | --- |
 | `AuthRequest` | `com.jiangtj.micro.auth.context` | 请求抽象：`getPath()`、`match(patterns)`、`getHeader(name)`（返回 `Optional`）、`getHeaders(name)`、`getQueryParam(s)`、`getSessionAttribute(name)` |
 | `AuthContext` | 同上 | `subject()`、`authorization()`、`isLogin()`；静态方法 `create(subject, authorization)`、`unLogin()` |
-| `Subject` | 同上 | `builder().id().name().displayName().type().issuer().build()` |
-| `Authorization` | 同上 | `create(roles)`、`create(roles, permissions)`、`roles()`、`permissions()`；也可自己实现（demo 的 `RoleBasedAuthorization` 让 `permissions()` 按角色惰性解析） |
+| `Subject` | 同上 | `builder().id().name().displayName().avatar().type().issuer().build()`；`name`/`displayName`/`avatar`/`type` 可为空（`@Nullable`） |
+| `Authorization` | 同上 | `create(roles)`、`create(roles, permissions)`、`roles()`、`permissions()`（`DefaultAuthorization` 构造时防御性拷贝并返回不可变列表）；也可自己实现（demo 的 `RoleBasedAuthorization` 让 `permissions()` 按角色惰性解析） |
 | `AuthContextConverter` | 同上 | 把请求转换为上下文，带 `@Order` 决定顺序 |
 | `AuthContextHandler` | 同上 | 认证后补全授权信息（认证/授权分离场景） |
 | `AuthService` | `com.jiangtj.micro.auth.core` | `subject`/`authorization` getter、`hasLogin()`、`hasRole(roles)`、`hasRole(Logic.AND/OR, roles)`、`hasPermission(...)` |
