@@ -66,7 +66,7 @@ public class JsonAuthContextConverter implements AuthContextConverter {
 配置好转换器后，即可在任意位置进行权限控制：
 
 - 授权类 `AuthService`：可在过滤器或业务代码中使用。
-- 注解 `@HasLogin` / `@HasRole` / `@HasPermission`：控制方法或类级别的权限。
+- 注解 `@HasLogin` / `@HasSubject` / `@HasRole` / `@HasPermission`：控制方法或类级别的权限。
 
 ```java
 @Service
