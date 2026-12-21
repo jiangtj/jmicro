@@ -101,15 +101,21 @@ public class ProvideRoleHandler implements AuthContextHandler {
 
 ```properties
 jmicro.auth.permission-match=ant
+# 可选，ant 模式下的路径分隔符，默认 ':'
+jmicro.auth.path-separator=:
 ```
 
 你也可以覆盖默认授权类，实现任意鉴权方式（`AuthUtils` 可帮助简化权限判断）：
 
 ```java
+import com.jiangtj.micro.auth.core.AuthProperties;
 import com.jiangtj.micro.auth.servlet.DefaultAuthService;
 
 @Service
 public class AuthService extends DefaultAuthService {
+    @Resource
+    private AuthProperties properties;
+
     @Override
     public void hasPermission(@NonNull Logic logic, @NonNull String... permissions) {
         /**
@@ -117,7 +123,8 @@ public class AuthService extends DefaultAuthService {
          * b:**  -> b:b:b
          * c:*:c -> c:c:c
          */
-        AuthUtils.hasAntPermission(getContext(), logic, permissions);
+        // 传入 pathSeparator 以遵循 jmicro.auth.path-separator 配置
+        AuthUtils.hasAntPermission(getContext(), properties.getPathSeparator(), logic, permissions);
     }
 }
 ```

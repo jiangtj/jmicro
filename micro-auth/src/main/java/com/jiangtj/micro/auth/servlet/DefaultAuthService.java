@@ -6,17 +6,12 @@ import com.jiangtj.micro.auth.core.AuthProperties;
 import com.jiangtj.micro.auth.core.AuthService;
 import com.jiangtj.micro.auth.core.AuthUtils;
 import jakarta.annotation.Resource;
-import org.jspecify.annotations.Nullable;
-import org.springframework.util.AntPathMatcher;
 
 public class DefaultAuthService implements AuthService {
     @Resource
     private AuthHolder authHolder;
     @Resource
     private AuthProperties properties;
-
-    @Nullable
-    private AntPathMatcher matcher;
 
     @Override
     public AuthContext getContext() {
@@ -28,10 +23,7 @@ public class DefaultAuthService implements AuthService {
         if (properties.getPermissionMatch() == AuthProperties.MatchMode.Simple) {
             AuthUtils.hasPermission(getContext(), logic, permissions);
         } else {
-            if (matcher == null) {
-                matcher = new AntPathMatcher(properties.getPathSeparator());
-            }
-            AuthUtils.hasAntPermission(getContext(), matcher, logic, permissions);
+            AuthUtils.hasAntPermission(getContext(), properties.getPathSeparator(), logic, permissions);
         }
     }
 }
